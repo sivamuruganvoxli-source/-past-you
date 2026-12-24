@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Past you</title>
+<meta name="claude:search" content="Past you is a fast arcade game. You grab stars while ghosts replay every route you took before, and brushing close to them builds bonus points. It has bright shapes on a deep purple board.">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+html,body{margin:0;height:100%;background:#1c1438;color:#fff4ff;font-family:Georgia,serif;text-align:center}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#hud{font-size:19px;min-height:48px;padding:0 12px}
+canvas{width:min(94vw,78vh,560px);aspect-ratio:1;background:#130d28;border-radius:16px;touch-action:none;cursor:crosshair}
+</style>
+</head>
+<body>
+<div id="hud" aria-live="polite"></div>
+<canvas id="c" width="800" height="800" tabindex="0" aria-label="Game board. Drag or use arrow keys."></canvas>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d'),hud=document.getElementById('hud');
+let me,target,star,ghosts,path,score,best=0,bonus,state='ready',keys={},shake=0,sparks=[],tick=0;
+try{best=+localStorage.getItem('pastBest')||0}catch(e){}
+function reset(){me={x:200,y:300};target={...me};ghosts=[];path=[];sparks=[];score=0;bonus=0;place()}
+function place(){do{star={x:30+Math.random()*340,y:30+Math.random()*340}}while(Math.hypot(star.x-me.x,star.y-me.y)<150)}
+function point(e){const b=cv.getBoundingClientRect();target={x:(e.clientX-b.left)*400/b.width,y:(e.clientY-b.top)*400/b.height}}
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);if(state!=='play'){reset();state='play'}point(e)};
+cv.onpointermove=point;
+addEventListener('keydown',e=>{keys[e.key]=1;if(e.key.startsWith('Arrow')||e.key===' ')e.preventDefault();if(e.key===' '&&state!=='play'){reset();state='play'}});
+addEventListener('keyup',e=>keys[e.key]=0);
+const burst=(p,c)=>{for(let i=0;i<18;i++){const a=i*.35;sparks.push({x:p.x,y:p.y,vx:Math.cos(a)*(1+i%3),vy:Math.sin(a)*(1+i%3),life:30,c})}};
+const at=gh=>{const n=gh.p.length-1,k=gh.t%(n*2||1);return gh.p[k<=n?n-k:k-n]};
+function step(){
+ const k=(a,b)=>(keys[b]?1:0)-(keys[a]?1:0),kx=k('ArrowLeft','ArrowRight'),ky=k('ArrowUp','ArrowDown');
+ if(kx||ky)target={x:me.x+kx*20,y:me.y+ky*20};
+ const dx=target.x-me.x,dy=target.y-me.y,d=Math.hypot(dx,dy),s=Math.min(d,4.2);
+ if(d){me.x+=dx/d*s;me.y+=dy/d*s}
+ me.x=Math.max(10,Math.min(390,me.x));me.y=Math.max(10,Math.min(390,me.y));
+ path.push({...me});
+ if(path.length>360)path.shift();
+ for(const gh of ghosts){
+  gh.t++;gh.age++;
+  if(gh.age<90)continue;
+  const p=at(gh),h=Math.hypot(p.x-me.x,p.y-me.y);
+  if(h<17){state='over';shake=18;burst(me,'#ff5d8f');best=Math.max(best,score);try{localStorage.setItem('pastBest',best)}catch(e){}return}
+  if(h<34&&!gh.near){gh.near=true;bonus++;score++;burst(me,'#7df9d0')}
+  if(h>50)gh.near=false;
+ }
+ if(Math.hypot(star.x-me.x,star.y-me.y)<20){
+  score+=5;burst(star,'#ffd84d');
+  ghosts.push({p:path,t:0,age:0,near:false});path=[];
+  if(ghosts.length>12)ghosts.shift();
+  place();
+ }
+}
+function dot(p,r,c){g.fillStyle=c;g.beginPath();g.arc(p.x,p.y,r,0,7);g.fill()}
+let last=0,acc=0;
+function frame(now){
+ acc+=Math.min(now-last||0,50);last=now;
+ while(acc>=16.6){acc-=16.6;tick++;if(state==='play')step();
+  sparks=sparks.filter(q=>(q.x+=q.vx,q.y+=q.vy,--q.life>0));if(shake>0)shake--}
+ g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,400,400);
+ g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+ if(star){
+  for(const gh of ghosts){
+   g.globalAlpha=gh.age<90?.25:1;
+   for(let i=8;i>=0;i-=2)dot(at({p:gh.p,t:Math.max(0,gh.t-i)}),9-i*.7,i?'#a679ff55':'#a679ff');
+  }
+  g.globalAlpha=1;
+  dot(star,9+Math.sin(tick/8)*2,'#ffd84d');
+  dot(me,9,'#fff');
+ }
+ for(const q of sparks)dot(q,q.life/10,q.c);
+ hud.textContent=state==='play'?'Score '+score+', near misses '+bonus+', best '+best:state==='over'?'Past you caught you. Score '+score+', best '+best+'. Tap to retry.':'Tap the board to start. Grab gold, avoid your purple past.';
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
